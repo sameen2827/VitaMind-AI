@@ -1,0 +1,587 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum MoodLevel {
+  GREAT
+  GOOD
+  NEUTRAL
+  LOW
+  VERY_LOW
+}
+
+enum AiConversationType {
+  COACH
+  DIET
+  EXERCISE
+}
+
+enum SymptomSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum WeeklyReportStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+enum ReportPeriod {
+  WEEKLY
+  MONTHLY
+}
+
+enum ConsentType {
+  TERMS
+  MEDICAL_DISCLAIMER
+  PRIVACY
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+enum DietPlanType {
+  STANDARD
+  PAKISTANI
+  VEGETARIAN
+  WEIGHT_LOSS
+  MUSCLE_GAIN
+  SEVEN_DAY
+}
+
+enum ExercisePlanType {
+  STANDARD
+  HOME
+  GYM
+  FAT_LOSS
+  MUSCLE_GAIN
+  STRETCHING
+  YOGA
+  MEDITATION
+  BREATHING
+}
+
+enum GoalType {
+  WATER
+  SLEEP
+  EXERCISE
+  MOOD
+  STEPS
+  CUSTOM
+}
+
+enum ChallengeStatus {
+  ACTIVE
+  COMPLETED
+  EXPIRED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  passwordHash  String?
+  image         String?
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts         Account[]
+  sessions         Session[]
+  profile          Profile?
+  preferences      UserPreferences?
+  sleepLogs        SleepLog[]
+  weightLogs       WeightLog[]
+  moodLogs         MoodLog[]
+  waterLogs        WaterLog[]
+  bmiRecords       BmiRecord[]
+  aiConversations  AiConversation[]
+  symptomSessions  SymptomSession[]
+  dietPlans        DietPlan[]
+  exercisePlans    ExercisePlan[]
+  dailyTips        DailyTip[]
+  weeklyReports    WeeklyReport[]
+  medicineSearches MedicineSearch[]
+  consentRecords   ConsentRecord[]
+  auditLogs        AuditLog[]
+  streak           UserStreak?
+  achievements     UserAchievement[]
+  dailyGoals       DailyGoal[]
+  challengeProgress UserChallengeProgress[]
+  wellnessJournals WellnessJournal[]
+  healthInsights   HealthInsight[]
+  notifications    Notification[]
+  dailyQuotes      DailyQuote[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Profile {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  dateOfBirth    DateTime?
+  gender         String?
+  heightCm       Float?
+  weightKg       Float?
+  targetWeightKg Float?
+  activityLevel  String?
+  healthGoals    String[]  @default([])
+  bio            String?
+  onboardingDone Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserPreferences {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  unitSystem           String   @default("metric")
+  timezone             String   @default("UTC")
+  notificationsEnabled Boolean  @default(true)
+  aiTone               String   @default("friendly")
+  dietaryRestrictions  String[] @default([])
+  allergies            String[] @default([])
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SleepLog {
+  id        String   @id @default(cuid())
+  userId    String
+  bedTime   DateTime
+  wakeTime  DateTime
+  quality   Int
+  notes     String?
+  loggedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedAt(sort: Desc)])
+}
+
+model WeightLog {
+  id         String   @id @default(cuid())
+  userId     String
+  weightKg   Float
+  bodyFatPct Float?
+  loggedAt   DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedAt(sort: Desc)])
+}
+
+model MoodLog {
+  id        String    @id @default(cuid())
+  userId    String
+  mood      MoodLevel
+  energy    Int
+  stress    Int
+  journal   String?
+  loggedAt  DateTime  @default(now())
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedAt(sort: Desc)])
+}
+
+model WaterLog {
+  id        String   @id @default(cuid())
+  userId    String
+  amountMl  Int
+  loggedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedAt(sort: Desc)])
+}
+
+model BmiRecord {
+  id            String   @id @default(cuid())
+  userId        String
+  weightKg      Float
+  heightCm      Float
+  bmi           Float
+  category      String
+  calculatedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, calculatedAt(sort: Desc)])
+}
+
+model AiConversation {
+  id        String             @id @default(cuid())
+  userId    String
+  title     String
+  type      AiConversationType @default(COACH)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model AiMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String
+  content        String   @db.Text
+  tokens         Int?
+  flagged        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model SymptomSession {
+  id                   String               @id @default(cuid())
+  userId               String
+  status               SymptomSessionStatus @default(IN_PROGRESS)
+  disclaimerAcceptedAt DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  responses SymptomResponse[]
+}
+
+model SymptomResponse {
+  id            String   @id @default(cuid())
+  sessionId     String
+  step          Int
+  userInput     String   @db.Text
+  aiOutput      String?  @db.Text
+  severityHint  String?
+  createdAt     DateTime @default(now())
+
+  session SymptomSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model DietPlan {
+  id             String       @id @default(cuid())
+  userId         String
+  name           String
+  planType       DietPlanType @default(STANDARD)
+  targetCalories Int?
+  macros         Json?
+  groceryList    String[]     @default([])
+  active         Boolean      @default(true)
+  startDate      DateTime     @default(now())
+  endDate        DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meals MealEntry[]
+}
+
+model MealEntry {
+  id          String   @id @default(cuid())
+  dietPlanId  String
+  dayOfWeek   Int
+  mealType    MealType
+  description String   @db.Text
+  calories    Int?
+  createdAt   DateTime @default(now())
+
+  dietPlan DietPlan @relation(fields: [dietPlanId], references: [id], onDelete: Cascade)
+}
+
+model ExercisePlan {
+  id         String           @id @default(cuid())
+  userId     String
+  name       String
+  planType   ExercisePlanType @default(STANDARD)
+  goal       String
+  difficulty String
+  guide      String?          @db.Text
+  active     Boolean          @default(true)
+  startDate  DateTime         @default(now())
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workouts WorkoutEntry[]
+}
+
+model WorkoutEntry {
+  id             String   @id @default(cuid())
+  exercisePlanId String
+  dayOfWeek      Int
+  exercise       String
+  sets           Int?
+  reps           Int?
+  durationMin    Int?
+  createdAt      DateTime @default(now())
+
+  exercisePlan ExercisePlan @relation(fields: [exercisePlanId], references: [id], onDelete: Cascade)
+}
+
+model DailyTip {
+  id          String    @id @default(cuid())
+  userId      String
+  content     String    @db.Text
+  category    String
+  generatedAt DateTime  @default(now())
+  readAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, generatedAt(sort: Desc)])
+}
+
+model WeeklyReport {
+  id              String             @id @default(cuid())
+  userId          String
+  weekStart       DateTime
+  period          ReportPeriod       @default(WEEKLY)
+  summary         String?            @db.Text
+  insights        String[]           @default([])
+  recommendations String[]           @default([])
+  status          WeeklyReportStatus @default(GENERATING)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artifact ReportArtifact?
+
+  @@unique([userId, weekStart, period])
+  @@index([userId, weekStart(sort: Desc)])
+}
+
+model ReportArtifact {
+  id          String   @id @default(cuid())
+  reportId    String   @unique
+  pdfUrl      String
+  generatedAt DateTime @default(now())
+
+  report WeeklyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+model MedicineSearch {
+  id          String   @id @default(cuid())
+  userId      String
+  query       String
+  fdaResultId String?
+  searchedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ConsentRecord {
+  id         String      @id @default(cuid())
+  userId     String
+  type       ConsentType
+  version    String
+  acceptedAt DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model UserStreak {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  currentStreak Int      @default(0)
+  longestStreak Int      @default(0)
+  lastActiveAt  DateTime?
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Achievement {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  description String
+  icon        String
+  xpReward    Int      @default(10)
+  createdAt   DateTime @default(now())
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+}
+
+model DailyGoal {
+  id          String   @id @default(cuid())
+  userId      String
+  type        GoalType
+  title       String
+  target      Int
+  current     Int      @default(0)
+  completed   Boolean  @default(false)
+  date        DateTime @db.Date
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, date])
+  @@index([userId, date])
+}
+
+model WeeklyChallenge {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  description String
+  target      Int
+  xpReward    Int      @default(50)
+  weekStart   DateTime
+  active      Boolean  @default(true)
+
+  progress UserChallengeProgress[]
+}
+
+model UserChallengeProgress {
+  id          String          @id @default(cuid())
+  userId      String
+  challengeId String
+  progress    Int             @default(0)
+  status      ChallengeStatus @default(ACTIVE)
+  completedAt DateTime?
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge WeeklyChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+}
+
+model WellnessJournal {
+  id        String   @id @default(cuid())
+  userId    String
+  content   String   @db.Text
+  mood      MoodLevel?
+  tags      String[] @default([])
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model HealthInsight {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  content   String   @db.Text
+  category  String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt(sort: Desc)])
+}
+
+model DailyQuote {
+  id        String   @id @default(cuid())
+  userId    String
+  quote     String   @db.Text
+  author    String?
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
