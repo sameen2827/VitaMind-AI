@@ -1,7 +1,14 @@
 import { startOfDay } from "date-fns";
 import { prisma } from "@/lib/db/prisma";
 import type { GoalType } from "@prisma/client";
-import { incrementChallengeProgress, updateStreak } from "./gamification.service";
+import { projectChallengeProgress, updateStreak } from "./gamification.service";
+import { goalsGamificationRepository } from "@/infrastructure/prisma/repositories";
+import {
+  localDateAt,
+  localDateDatabaseValue,
+  localDayWindow,
+  localWeekWindow,
+} from "@/lib/date/user-timezone";
 
 const DEFAULT_GOALS = [
   { type: "WATER" as GoalType, title: "Drink 2.5L water", target: 2500 },
@@ -10,39 +17,64 @@ const DEFAULT_GOALS = [
   { type: "EXERCISE" as GoalType, title: "Move for 30 min", target: 30 },
 ];
 
-export async function ensureDailyGoals(userId: string) {
-  const today = startOfDay(new Date());
+export async function ensureDailyGoals(userId: string, date = startOfDay(new Date())) {
+  const today = date;
 
-  for (const goal of DEFAULT_GOALS) {
-    await prisma.dailyGoal.upsert({
-      where: {
-        userId_type_date: { userId, type: goal.type, date: today },
-      },
-      create: {
+  await prisma.dailyGoal.createMany({
+    data: DEFAULT_GOALS.map((goal) => ({
         userId,
         type: goal.type,
         title: goal.title,
         target: goal.target,
         date: today,
-      },
-      update: {},
-    });
-  }
+    })),
+    skipDuplicates: true,
+  });
 }
 
-export async function syncGoalsFromTrackers(userId: string) {
-  const today = startOfDay(new Date());
-  await ensureDailyGoals(userId);
+export async function syncGoalsFromTrackers(
+  userId: string,
+  options: { projectionKey?: string } = {},
+) {
+  const now = new Date();
+  const preferences = await prisma.userPreferences.findUnique({
+    where: { userId },
+    select: { timezone: true },
+  });
+  const timezone = preferences?.timezone ?? "UTC";
+  const dayWindow = localDayWindow(now, timezone);
+  const weekWindow = localWeekWindow(now, timezone);
+  const today = localDateDatabaseValue(dayWindow.localDate);
+  await ensureDailyGoals(userId, today);
 
-  const [waterLogs, sleepLogs, moodLogs] = await Promise.all([
+  const [waterLogs, sleepLogs, moodLogs, exerciseCompletions, weeklyWater, weeklySleep, weeklyMood, weeklyExercise] = await Promise.all([
     prisma.waterLog.findMany({
-      where: { userId, loggedAt: { gte: today } },
+      where: { userId, loggedAt: { gte: dayWindow.start, lt: dayWindow.end } },
     }),
     prisma.sleepLog.findMany({
-      where: { userId, loggedAt: { gte: today } },
+      where: { userId, loggedAt: { gte: dayWindow.start, lt: dayWindow.end } },
     }),
     prisma.moodLog.findMany({
-      where: { userId, loggedAt: { gte: today } },
+      where: { userId, loggedAt: { gte: dayWindow.start, lt: dayWindow.end } },
+    }),
+    prisma.habitCompletion.findMany({
+      where: { userId, habit: { kind: "EXERCISE" }, occurredAt: { gte: dayWindow.start, lt: dayWindow.end } },
+    }),
+    prisma.waterLog.findMany({
+      where: { userId, loggedAt: { gte: weekWindow.start, lt: weekWindow.end } },
+      select: { loggedAt: true, amountMl: true },
+    }),
+    prisma.sleepLog.findMany({
+      where: { userId, loggedAt: { gte: weekWindow.start, lt: weekWindow.end } },
+      select: { loggedAt: true },
+    }),
+    prisma.moodLog.findMany({
+      where: { userId, loggedAt: { gte: weekWindow.start, lt: weekWindow.end } },
+      select: { loggedAt: true },
+    }),
+    prisma.habitCompletion.findMany({
+      where: { userId, habit: { kind: "EXERCISE" }, occurredAt: { gte: weekWindow.start, lt: weekWindow.end } },
+      select: { occurredAt: true, count: true },
     }),
   ]);
 
@@ -73,22 +105,54 @@ export async function syncGoalsFromTrackers(userId: string) {
       where: { userId, date: today, type: "MOOD" },
       data: { current: 1, completed: true },
     });
-    await incrementChallengeProgress(userId, "mood-week");
   }
+  const exerciseMinutes = exerciseCompletions.reduce((sum, entry) => sum + entry.count, 0);
+  await prisma.dailyGoal.updateMany({
+    where: { userId, date: today, type: "EXERCISE" },
+    data: { current: exerciseMinutes, completed: exerciseMinutes >= 30 },
+  });
 
-  if (waterTotal >= 2000) await incrementChallengeProgress(userId, "water-week");
-  if (sleepLogs.length > 0) await incrementChallengeProgress(userId, "sleep-week");
+  const key = options.projectionKey ?? `goal-sync:${userId}:${today.toISOString()}`;
+  const distinctDays = (dates: Date[]) =>
+    new Set(dates.map((date) => localDateAt(date, timezone))).size;
+  const waterByDay = new Map<string, number>();
+  for (const log of weeklyWater) {
+    const day = localDateAt(log.loggedAt, timezone);
+    waterByDay.set(day, (waterByDay.get(day) ?? 0) + log.amountMl);
+  }
+  await Promise.all([
+    projectChallengeProgress(
+      userId,
+      "mood-week",
+      distinctDays(weeklyMood.map((log) => log.loggedAt)),
+      `${key}:mood`,
+    ),
+    projectChallengeProgress(
+      userId,
+      "water-week",
+      [...waterByDay.values()].filter((total) => total >= 2000).length,
+      `${key}:water`,
+    ),
+    projectChallengeProgress(
+      userId,
+      "sleep-week",
+      distinctDays(weeklySleep.map((log) => log.loggedAt)),
+      `${key}:sleep`,
+    ),
+    projectChallengeProgress(
+      userId,
+      "move-week",
+      weeklyExercise.reduce((sum, entry) => sum + entry.count, 0),
+      `${key}:exercise`,
+    ),
+  ]);
 
   await updateStreak(userId);
 }
 
 export async function getDailyGoals(userId: string) {
-  await syncGoalsFromTrackers(userId);
   const today = startOfDay(new Date());
-  return prisma.dailyGoal.findMany({
-    where: { userId, date: today },
-    orderBy: { type: "asc" },
-  });
+  return goalsGamificationRepository.getDailyGoals(userId, today);
 }
 
 export function calculateProfileCompletion(profile: {

@@ -1,9 +1,13 @@
 import { auth } from "@/lib/auth/config";
-import { prisma } from "@/lib/db/prisma";
 import { safeDbQuery } from "@/lib/db/safe-query";
 import { calculateWaterGoalAction } from "@/server/actions/trackers";
 import { WaterTracker } from "@/components/calculators/water-tracker";
 import { subDays } from "date-fns";
+import {
+  getProfileReadModel,
+  getRecentWeight,
+  getWaterSince,
+} from "@/application/queries/read-models";
 
 export const metadata = { title: "Water Intake" };
 
@@ -11,26 +15,23 @@ export default async function WaterPage() {
   const session = await auth();
   const userId = session!.user!.id;
 
-  const [profile, weightLog, waterLogs] = await Promise.all([
-    safeDbQuery("water-profile", () => prisma.profile.findUnique({ where: { userId } }), null),
+  const [account, weightLogs, waterLogs] = await Promise.all([
+    safeDbQuery("water-profile", () => getProfileReadModel(userId), null),
     safeDbQuery(
       "water-weight",
-      () => prisma.weightLog.findFirst({ where: { userId }, orderBy: { loggedAt: "desc" } }),
-      null,
+      () => getRecentWeight(userId, 1),
+      [],
     ),
     safeDbQuery(
       "water-logs",
-      () =>
-        prisma.waterLog.findMany({
-          where: { userId, loggedAt: { gte: subDays(new Date(), 1) } },
-        }),
+      () => getWaterSince(userId, subDays(new Date(), 1)),
       [],
     ),
   ]);
 
   const goal = await calculateWaterGoalAction(
-    weightLog?.weightKg ?? 70,
-    profile?.activityLevel ?? "moderate",
+    weightLogs[0]?.weightKg ?? 70,
+    account?.profile?.activityLevel ?? "moderate",
   );
   const today = waterLogs.reduce((a, l) => a + l.amountMl, 0);
 

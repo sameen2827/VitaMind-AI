@@ -1,24 +1,19 @@
 "use server";
 
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
 import { requireAuth } from "@/lib/auth/session";
 import { revalidatePath } from "next/cache";
-import type { MoodLevel } from "@prisma/client";
-import { syncGoalsFromTrackers } from "@/server/services/goals.service";
-import { checkAndUnlockAchievements } from "@/server/services/gamification.service";
 import { isDbConnectionError } from "@/lib/db/connection";
+import {
+  calculateWaterGoal,
+  trackerCommands,
+} from "@/application/use-cases/tracker-commands";
 
 function dbErrorState(): ActionState {
   return {
     error:
       "Cannot save — database is offline. Wake your Neon project at console.neon.tech, then try again.",
   };
-}
-
-async function afterTrackerLog(userId: string) {
-  await syncGoalsFromTrackers(userId);
-  await checkAndUnlockAchievements(userId);
 }
 
 export type ActionState = { error?: string; success?: boolean };
@@ -39,19 +34,16 @@ export async function logSleepAction(
     bedTime: formData.get("bedTime"),
     wakeTime: formData.get("wakeTime"),
     quality: formData.get("quality"),
-    notes: formData.get("notes"),
+    notes: formData.get("notes") || undefined,
   });
   if (!parsed.success) return { error: "Invalid sleep data." };
 
   try {
-    await prisma.sleepLog.create({
-      data: {
-        userId: session.user.id,
-        bedTime: new Date(parsed.data.bedTime),
-        wakeTime: new Date(parsed.data.wakeTime),
-        quality: parsed.data.quality,
-        notes: parsed.data.notes,
-      },
+    await trackerCommands.logSleep(session.user.id, {
+      bedTime: new Date(parsed.data.bedTime),
+      wakeTime: new Date(parsed.data.wakeTime),
+      quality: parsed.data.quality,
+      notes: parsed.data.notes,
     });
   } catch (error) {
     if (isDbConnectionError(error)) return dbErrorState();
@@ -60,7 +52,6 @@ export async function logSleepAction(
 
   revalidatePath("/dashboard");
   revalidatePath("/trackers/sleep");
-  await afterTrackerLog(session.user.id);
   return { success: true };
 }
 
@@ -81,12 +72,9 @@ export async function logWeightAction(
   if (!parsed.success) return { error: "Invalid weight data." };
 
   try {
-    await prisma.weightLog.create({
-      data: {
-        userId: session.user.id,
-        weightKg: parsed.data.weightKg,
-        bodyFatPct: parsed.data.bodyFatPct,
-      },
+    await trackerCommands.logWeight(session.user.id, {
+      weightKg: parsed.data.weightKg,
+      bodyFatPct: parsed.data.bodyFatPct,
     });
   } catch (error) {
     if (isDbConnectionError(error)) return dbErrorState();
@@ -95,7 +83,6 @@ export async function logWeightAction(
 
   revalidatePath("/dashboard");
   revalidatePath("/trackers/weight");
-  await afterTrackerLog(session.user.id);
   return { success: true };
 }
 
@@ -115,19 +102,16 @@ export async function logMoodAction(
     mood: formData.get("mood"),
     energy: formData.get("energy"),
     stress: formData.get("stress"),
-    journal: formData.get("journal"),
+    journal: formData.get("journal") || undefined,
   });
   if (!parsed.success) return { error: "Invalid mood data." };
 
   try {
-    await prisma.moodLog.create({
-      data: {
-        userId: session.user.id,
-        mood: parsed.data.mood as MoodLevel,
-        energy: parsed.data.energy,
-        stress: parsed.data.stress,
-        journal: parsed.data.journal,
-      },
+    await trackerCommands.logMood(session.user.id, {
+      mood: parsed.data.mood,
+      energy: parsed.data.energy,
+      stress: parsed.data.stress,
+      journal: parsed.data.journal,
     });
   } catch (error) {
     if (isDbConnectionError(error)) return dbErrorState();
@@ -136,7 +120,6 @@ export async function logMoodAction(
 
   revalidatePath("/dashboard");
   revalidatePath("/trackers/mood");
-  await afterTrackerLog(session.user.id);
   return { success: true };
 }
 
@@ -153,9 +136,7 @@ export async function logWaterAction(
   if (!parsed.success) return { error: "Invalid water amount." };
 
   try {
-    await prisma.waterLog.create({
-      data: { userId: session.user.id, amountMl: parsed.data.amountMl },
-    });
+    await trackerCommands.logWater(session.user.id, parsed.data.amountMl);
   } catch (error) {
     if (isDbConnectionError(error)) return dbErrorState();
     throw error;
@@ -163,7 +144,6 @@ export async function logWaterAction(
 
   revalidatePath("/dashboard");
   revalidatePath("/calculators/water");
-  await afterTrackerLog(session.user.id);
   return { success: true };
 }
 
@@ -188,24 +168,11 @@ export async function calculateBmiAction(
   const category = getBmiCategory(bmi);
 
   try {
-    await prisma.bmiRecord.create({
-      data: {
-        userId: session.user.id,
-        weightKg: parsed.data.weightKg,
-        heightCm: parsed.data.heightCm,
-        bmi: Math.round(bmi * 10) / 10,
-        category,
-      },
-    });
-
-    await prisma.profile.upsert({
-      where: { userId: session.user.id },
-      create: {
-        userId: session.user.id,
-        heightCm: parsed.data.heightCm,
-        onboardingDone: true,
-      },
-      update: { heightCm: parsed.data.heightCm },
+    await trackerCommands.recordBmi(session.user.id, {
+      weightKg: parsed.data.weightKg,
+      heightCm: parsed.data.heightCm,
+      bmi: Math.round(bmi * 10) / 10,
+      category,
     });
   } catch (error) {
     if (isDbConnectionError(error)) return dbErrorState();
@@ -228,12 +195,5 @@ export async function calculateWaterGoalAction(
   weightKg: number,
   activityLevel: string,
 ): Promise<number> {
-  const multipliers: Record<string, number> = {
-    sedentary: 30,
-    light: 33,
-    moderate: 35,
-    active: 38,
-    very_active: 40,
-  };
-  return Math.round(weightKg * (multipliers[activityLevel] ?? 33));
+  return calculateWaterGoal(weightKg, activityLevel);
 }

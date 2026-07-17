@@ -49,7 +49,10 @@ export function CoachChat() {
     try {
       const result = await postJson<{ content?: string; conversationId?: string }>(
         "/api/v1/ai/chat",
-        { message: text, conversationId },
+        {
+          message: text.trim(),
+          ...(conversationId ? { conversationId } : {}),
+        },
       );
 
       if (!result.ok) {
@@ -82,19 +85,22 @@ export function CoachChat() {
   }
 
   return (
-    <PageTransition className="flex h-[calc(100vh-12rem)] flex-col">
-      <div className="mb-4">
-        <h2 className="flex items-center gap-2 text-2xl font-bold">
-          <Sparkles className="size-6 text-primary" />
+    <PageTransition className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col">
+      <div className="mb-3 shrink-0 sm:mb-4">
+        <h2 className="flex items-center gap-2 text-xl font-bold sm:text-2xl">
+          <Sparkles className="size-5 shrink-0 text-primary sm:size-6" />
           AI Health Coach
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
           Educational wellness guidance — not medical advice
         </p>
       </div>
 
-      <GlassCard className="flex flex-1 flex-col overflow-hidden p-0" glow>
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+      <GlassCard className="flex min-h-0 flex-1 flex-col overflow-hidden p-0" glow>
+        <div
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-5 lg:p-6"
+          aria-live="polite"
+        >
           {messages.map((msg, i) => (
             <div
               key={i}
@@ -105,7 +111,7 @@ export function CoachChat() {
             >
               <div
                 className={cn(
-                  "max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
+                  "max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[78%] sm:px-4 sm:py-3",
                   msg.role === "user"
                     ? "bg-primary text-primary-foreground"
                     : "glass text-foreground",
@@ -125,12 +131,13 @@ export function CoachChat() {
         </div>
 
         {messages.length <= 1 && (
-          <div className="flex flex-wrap gap-2 border-t px-4 py-3">
+          <div className="flex shrink-0 gap-2 overflow-x-auto border-t px-3 py-2.5 sm:flex-wrap sm:px-4 sm:py-3">
             {SUGGESTIONS.map((s) => (
               <button
+                type="button"
                 key={s}
                 onClick={() => sendMessage(s)}
-                className="rounded-full border border-input px-3 py-1.5 text-xs hover:bg-muted/50"
+                className="shrink-0 rounded-full border border-input px-3 py-1.5 text-xs hover:bg-muted/50"
               >
                 {s}
               </button>
@@ -143,13 +150,13 @@ export function CoachChat() {
             e.preventDefault();
             sendMessage(input);
           }}
-          className="flex gap-2 border-t p-4"
+          className="flex shrink-0 items-end gap-2 border-t p-2.5 sm:p-4"
         >
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about wellness, habits, nutrition..."
-            className="min-h-[44px] resize-none"
+            className="max-h-32 min-h-11 resize-none text-base sm:text-sm"
             rows={1}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -158,7 +165,13 @@ export function CoachChat() {
               }
             }}
           />
-          <Button type="submit" size="icon" disabled={loading || !input.trim()}>
+          <Button
+            type="submit"
+            size="icon"
+            className="size-11 shrink-0 rounded-xl"
+            disabled={loading || !input.trim()}
+            aria-label="Send message"
+          >
             <Send className="size-4" />
           </Button>
         </form>

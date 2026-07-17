@@ -11,6 +11,7 @@ export const NAV_SECTIONS = [
       { href: "/dashboard", label: "Home", icon: "LayoutDashboard" },
       { href: "/achievements", label: "Achievements", icon: "Trophy" },
       { href: "/challenges", label: "Challenges", icon: "Target" },
+      { href: "/rewards", label: "Personal Rewards", icon: "Trophy" },
     ],
   },
   {
@@ -23,6 +24,9 @@ export const NAV_SECTIONS = [
       { href: "/wellness/emotion-detector", label: "Emotion Detection", icon: "Heart" },
       { href: "/wellness/stress-relief", label: "Stress Relief", icon: "Wind" },
       { href: "/wellness/journal", label: "Journal", icon: "BookOpen" },
+      { href: "/habits", label: "Habits", icon: "Target" },
+      { href: "/goals", label: "Long-term Goals", icon: "Trophy" },
+      { href: "/timeline", label: "Timeline", icon: "FileText" },
     ],
   },
   {
@@ -38,6 +42,7 @@ export const NAV_SECTIONS = [
       { href: "/trackers/sleep", label: "Sleep", icon: "Moon" },
       { href: "/trackers/weight", label: "Weight", icon: "Scale" },
       { href: "/trackers/mood", label: "Mood", icon: "Smile" },
+      { href: "/body-composition", label: "Body Composition", icon: "Scale" },
     ],
   },
   {
@@ -54,6 +59,7 @@ export const NAV_SECTIONS = [
       { href: "/tips", label: "Daily Tips", icon: "Lightbulb" },
       { href: "/reports", label: "Reports", icon: "FileText" },
       { href: "/analytics", label: "Analytics", icon: "BarChart3" },
+      { href: "/insights", label: "Wellness Insights", icon: "BarChart3" },
     ],
   },
 ] as const;

@@ -10,6 +10,7 @@ import { PageTransition } from "@/components/shared/motion";
 import { Badge } from "@/components/ui/badge";
 import { postJson } from "@/lib/api/fetch-json";
 import type { EmotionAnalysis } from "@/lib/wellness/stress-guidelines";
+import { EMOTION_CONSENT_VERSION } from "@/lib/safety/consent";
 
 const PROMPTS = [
   "I feel overwhelmed with work and can't switch off",
@@ -32,7 +33,7 @@ export function EmotionDetector() {
 
     const apiResult = await postJson<{ analysis?: EmotionAnalysis }>(
       "/api/v1/ai/emotion",
-      { text: input.trim() },
+      { text: input.trim(), consentVersion: EMOTION_CONSENT_VERSION },
     );
 
     setLoading(false);

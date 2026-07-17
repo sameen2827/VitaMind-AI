@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Droplets, Loader2 } from "lucide-react";
+import { Droplets } from "lucide-react";
 import { logWaterAction } from "@/server/actions/trackers";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/shared/glass-card";

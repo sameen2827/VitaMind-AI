@@ -7,10 +7,8 @@ import {
   Flame,
   Moon,
   Scale,
-  Target,
   TrendingUp,
   Trophy,
-  Zap,
   ChevronRight,
   Sparkles,
 } from "lucide-react";
@@ -26,6 +24,10 @@ import { Badge } from "@/components/ui/badge";
 import { ProfileCompletion } from "@/components/dashboard/profile-completion";
 import { DailyGoalsCard } from "@/components/gamification/daily-goals-card";
 import { StreakBadge } from "@/components/gamification/streak-badge";
+import {
+  DailyBriefCard,
+  type DailyBriefView,
+} from "@/components/coach/daily-brief-card";
 
 const ChartWrapper = dynamic(
   () => import("@/components/analytics/chart-wrapper").then((m) => m.ChartWrapper),
@@ -34,7 +36,7 @@ const ChartWrapper = dynamic(
 
 interface PremiumDashboardProps {
   userName?: string | null;
-  stats: Awaited<ReturnType<typeof import("@/server/services/analytics.service").getDashboardStats>> & {
+  stats: Awaited<ReturnType<typeof import("@/application/queries/read-models").getDashboardStats>> & {
     dailyTip?: { content: string; category: string } | null;
   };
   gamification: Awaited<ReturnType<typeof import("@/server/services/gamification.service").getGamificationData>>;
@@ -42,6 +44,7 @@ interface PremiumDashboardProps {
   dailyQuote: { quote: string; author: string | null };
   profileCompletion: number;
   insights: Array<{ id: string; title: string; content: string; category: string }>;
+  dailyBrief: DailyBriefView | null;
 }
 
 function hasChartData(data: number[]) {
@@ -56,6 +59,7 @@ export function PremiumDashboard({
   profileCompletion,
   insights,
   userName,
+  dailyBrief,
 }: PremiumDashboardProps) {
   const waterPct = Math.round((stats.waterToday / stats.waterGoal) * 100);
   const firstName = userName?.split(" ")[0] ?? "there";
@@ -96,6 +100,8 @@ export function PremiumDashboard({
 
       {profileCompletion < 100 && <ProfileCompletion percent={profileCompletion} />}
 
+      <DailyBriefCard initialBrief={dailyBrief} />
+
       {/* Quick actions */}
       <section>
         <h3 className="section-title mb-4">Quick Actions</h3>
@@ -110,8 +116,24 @@ export function PremiumDashboard({
               Wellness Score
             </p>
             <HealthScoreRing score={stats.wellnessScore} />
-            <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
-              Based on sleep, mood, hydration & engagement. Educational estimate only.
+            <p className="mt-4 text-center text-xs font-medium text-foreground">
+              {Math.round(stats.scoreDetails.confidence * 100)}% confidence
+              {" · "}
+              {stats.scoreDetails.source === "snapshot" ? "Daily snapshot" : "Compatibility view"}
+            </p>
+            <p className="mt-2 text-center text-xs leading-relaxed text-muted-foreground">
+              {stats.scoreDetails.explanation[0]}
+            </p>
+            <div className="mt-5 grid w-full grid-cols-2 gap-2">
+              {Object.entries(stats.scoreDetails.dimensions).map(([name, value]) => (
+                <div key={name} className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
+                  <span className="capitalize text-muted-foreground">{name}</span>
+                  <span className="float-right font-semibold">{value === null ? "—" : Math.round(value)}</span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-center text-[11px] text-muted-foreground">
+              Educational estimate only · {stats.scoreDetails.algorithmVersion}
             </p>
           </GlassCard>
         </StaggerItem>

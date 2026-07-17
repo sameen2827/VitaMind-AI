@@ -1,5 +1,7 @@
-import { startOfDay, startOfWeek, subDays, isSameDay } from "date-fns";
+import { startOfDay, startOfWeek, subDays } from "date-fns";
 import { prisma } from "@/lib/db/prisma";
+import { goalsGamificationRepository } from "@/infrastructure/prisma/repositories";
+import { addLocalDays, localDateAt, localDateDatabaseValue } from "@/lib/date/user-timezone";
 
 export const ACHIEVEMENTS_SEED = [
   { slug: "first-log", title: "First Step", description: "Log your first health entry", icon: "🎯", xpReward: 10 },
@@ -47,7 +49,10 @@ export async function ensureGamificationSeed() {
 }
 
 export async function updateStreak(userId: string) {
-  const today = startOfDay(new Date());
+  const preferences = await prisma.userPreferences.findUnique({ where: { userId }, select: { timezone: true } });
+  const timezone = preferences?.timezone ?? "UTC";
+  const todayLocal = localDateAt(new Date(), timezone);
+  const today = localDateDatabaseValue(todayLocal);
 
   let streak = await prisma.userStreak.findUnique({ where: { userId } });
 
@@ -62,11 +67,11 @@ export async function updateStreak(userId: string) {
     }
   }
 
-  const lastActive = streak.lastActiveAt ? startOfDay(streak.lastActiveAt) : null;
-  if (lastActive && isSameDay(lastActive, today)) return streak;
+  const lastActive = streak.lastActiveAt?.toISOString().slice(0, 10);
+  if (lastActive === todayLocal) return streak;
 
-  const yesterday = subDays(today, 1);
-  const continued = lastActive && isSameDay(lastActive, yesterday);
+  const yesterday = addLocalDays(todayLocal, -1);
+  const continued = lastActive === yesterday;
   const currentStreak = continued ? streak.currentStreak + 1 : 1;
   const longestStreak = Math.max(streak.longestStreak, currentStreak);
 
@@ -97,14 +102,16 @@ export async function checkAndUnlockAchievements(userId: string) {
   await ensureGamificationSeed();
   await updateStreak(userId);
 
-  const [streak, sleepCount, moodCount, waterDays, plans, journals] =
+  const preferences = await prisma.userPreferences.findUnique({ where: { userId }, select: { timezone: true } });
+  const timezone = preferences?.timezone ?? "UTC";
+  const [streak, sleepCount, moodCount, waterLogs, plans, journals] =
     await Promise.all([
       prisma.userStreak.findUnique({ where: { userId } }),
       prisma.sleepLog.count({ where: { userId } }),
       prisma.moodLog.count({ where: { userId } }),
-      prisma.waterLog.groupBy({
-        by: ["loggedAt"],
+      prisma.waterLog.findMany({
         where: { userId, loggedAt: { gte: subDays(new Date(), 30) } },
+        select: { loggedAt: true },
       }),
       prisma.dietPlan.count({ where: { userId } }),
       prisma.wellnessJournal.count({ where: { userId } }),
@@ -119,52 +126,43 @@ export async function checkAndUnlockAchievements(userId: string) {
   if (moodCount >= 10) await unlockAchievement(userId, "mood-master");
   if (plans >= 1) await unlockAchievement(userId, "plan-maker");
   if (journals >= 1) await unlockAchievement(userId, "journal-starter");
-  if (waterDays.length >= 5) await unlockAchievement(userId, "hydration-hero");
+  const waterDays = new Set(waterLogs.map((entry) => localDateAt(entry.loggedAt, timezone))).size;
+  if (waterDays >= 5) await unlockAchievement(userId, "hydration-hero");
 }
 
 export async function getGamificationData(userId: string) {
-  const count = await prisma.achievement.count();
-  if (count === 0) await ensureGamificationSeed();
-
-  await updateStreak(userId).catch(() => null);
-
   const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
-  const [streak, achievements, userAchievements, challenges] = await Promise.all([
-    prisma.userStreak.findUnique({ where: { userId } }),
-    prisma.achievement.findMany({ orderBy: { xpReward: "asc" } }),
-    prisma.userAchievement.findMany({
-      where: { userId },
-      include: { achievement: true },
-    }),
-    prisma.weeklyChallenge.findMany({
-      where: { weekStart, active: true },
-      include: {
-        progress: { where: { userId } },
-      },
-    }),
-  ]);
+  return goalsGamificationRepository.getGamification(userId, weekStart);
+}
 
-  const unlockedIds = new Set(userAchievements.map((ua) => ua.achievementId));
-  const totalXp = userAchievements.reduce((sum, ua) => sum + ua.achievement.xpReward, 0);
-
-  return {
-    streak: streak ?? { currentStreak: 0, longestStreak: 0 },
-    totalXp,
-    achievements: achievements.map((a) => ({
-      ...a,
-      unlocked: unlockedIds.has(a.id),
-      unlockedAt: userAchievements.find((ua) => ua.achievementId === a.id)?.unlockedAt,
-    })),
-    challenges: challenges.map((c) => ({
-      ...c,
-      userProgress: c.progress[0] ?? null,
-    })),
-  };
+export async function projectChallengeProgress(
+  userId: string,
+  challengeSlugPrefix: string,
+  progress: number,
+  projectionKey: string,
+) {
+  const result = await goalsGamificationRepository.projectChallengeProgress({
+    userId,
+    challengeSlugPrefix,
+    progress,
+    projectionKey,
+  });
+  if (result.completed && result.challengeTitle) {
+    await unlockAchievement(userId, "challenge-champ");
+    await createNotification(
+      userId,
+      "Challenge Complete! 🏆",
+      `You completed: ${result.challengeTitle}`,
+      "achievement",
+    );
+  }
+  return result;
 }
 
 export async function incrementChallengeProgress(
   userId: string,
   challengeSlugPrefix: string,
+  idempotencyKey = `${userId}:${challengeSlugPrefix}:${startOfDay(new Date()).toISOString()}`,
 ) {
   const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
   const challenge = await prisma.weeklyChallenge.findFirst({
@@ -175,22 +173,15 @@ export async function incrementChallengeProgress(
   });
   if (!challenge) return;
 
-  const progress = await prisma.userChallengeProgress.upsert({
-    where: {
-      userId_challengeId: { userId, challengeId: challenge.id },
-    },
-    create: { userId, challengeId: challenge.id, progress: 1 },
-    update: { progress: { increment: 1 } },
+  const existing = await prisma.userChallengeProgress.findUnique({
+    where: { userId_challengeId: { userId, challengeId: challenge.id } },
   });
-
-  if (progress.progress >= challenge.target && progress.status === "ACTIVE") {
-    await prisma.userChallengeProgress.update({
-      where: { id: progress.id },
-      data: { status: "COMPLETED", completedAt: new Date() },
-    });
-    await unlockAchievement(userId, "challenge-champ");
-    await createNotification(userId, "Challenge Complete! 🏆", `You completed: ${challenge.title}`, "achievement");
-  }
+  return projectChallengeProgress(
+    userId,
+    challengeSlugPrefix,
+    Math.min((existing?.progress ?? 0) + 1, challenge.target),
+    idempotencyKey,
+  );
 }
 
 export async function createNotification(

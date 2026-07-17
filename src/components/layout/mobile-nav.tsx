@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, MessageCircle, BarChart3, User, Plus } from "lucide-react";
+import { Home, MessageCircle, BarChart3, User, Plus, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -10,6 +10,7 @@ const TABS = [
   { href: "/coach", label: "Coach", icon: MessageCircle },
   { href: "/trackers/mood", label: "Log", icon: Plus, highlight: true },
   { href: "/analytics", label: "Stats", icon: BarChart3 },
+  { href: "/community", label: "Social", icon: Users },
   { href: "/settings/profile", label: "Profile", icon: User },
 ];
 
@@ -17,8 +18,8 @@ export function MobileNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-border/60 bg-background/90 backdrop-blur-xl lg:hidden">
-      <div className="mx-auto flex max-w-lg items-center justify-around px-2 py-2">
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-border/60 bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+      <div className="mx-auto flex max-w-lg items-center justify-around px-1.5 py-1.5 sm:px-2 sm:py-2">
         {TABS.map((tab) => {
           const active =
             pathname === tab.href ||
@@ -30,7 +31,7 @@ export function MobileNav() {
               key={tab.href}
               href={tab.href}
               className={cn(
-                "flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-medium transition-colors",
+                "min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium transition-colors sm:px-3 sm:py-1.5",
                 tab.highlight && !active && "text-primary",
                 active ? "text-primary" : "text-muted-foreground",
               )}

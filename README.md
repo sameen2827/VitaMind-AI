@@ -9,15 +9,24 @@ AI-powered personal wellness companion built with Next.js 16, Prisma, Neon Postg
    cp .env.example .env
    ```
 
-2. Push database schema:
+2. Apply database migrations to a new database:
    ```bash
-   npm run db:push
+   npm run db:deploy
    ```
+
+   For a database that already contains the application tables, follow
+   [the baseline instructions](docs/database-migrations.md) first.
 
 3. Start development server:
    ```bash
    npm run dev
    ```
+
+## Quality checks
+
+Run `npm run check` for lint, type checking, and unit tests. Browser smoke tests
+are available through `npm run test:e2e` after installing the Playwright
+browser with `npx playwright install chromium`.
 
 ## Environment Variables
 

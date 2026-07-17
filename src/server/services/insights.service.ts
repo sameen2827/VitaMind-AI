@@ -14,19 +14,21 @@ const STATIC_QUOTES = [
 
 export async function getDailyQuote(userId: string) {
   const today = startOfDay(new Date());
-  const existing = await prisma.dailyQuote.findUnique({
-    where: { userId_date: { userId, date: today } },
-  });
-  if (existing) return existing;
-
   const dayIndex = Math.floor(today.getTime() / 86400000) % STATIC_QUOTES.length;
   const { quote, author } = STATIC_QUOTES[dayIndex];
 
-  return prisma.dailyQuote.upsert({
+  const dailyQuote = await prisma.dailyQuote.findUnique({
     where: { userId_date: { userId, date: today } },
-    create: { userId, quote, author, date: today },
-    update: {},
   });
+
+  return dailyQuote ?? {
+    id: `daily-${userId}-${today.toISOString()}`,
+    userId,
+    quote,
+    author,
+    date: today,
+    createdAt: today,
+  };
 }
 
 export async function getHealthInsights(userId: string) {
@@ -88,11 +90,30 @@ export async function getHealthInsights(userId: string) {
     });
   }
 
-  return Promise.all(
-    insights.map((i) =>
-      prisma.healthInsight.create({ data: { userId, ...i } }),
-    ),
-  );
+  return insights.map((insight, index) => ({
+    id: `computed-${userId}-${today.toISOString()}-${index}`,
+    userId,
+    ...insight,
+    readAt: null,
+    createdAt: today,
+  }));
+}
+
+export async function refreshDailyQuote(userId: string) {
+  const quote = await getDailyQuote(userId);
+  await prisma.dailyQuote.createMany({
+    data: [{ userId, quote: quote.quote, author: quote.author, date: quote.date }],
+    skipDuplicates: true,
+  });
+}
+
+export async function refreshHealthInsights(userId: string) {
+  const insights = await getHealthInsights(userId);
+  const computed = insights.filter((insight) => insight.id.startsWith("computed-"));
+  if (computed.length === 0) return;
+  await prisma.healthInsight.createMany({
+    data: computed.map(({ title, content, category }) => ({ userId, title, content, category })),
+  });
 }
 
 export async function getTimelineEvents(userId: string, days = 14) {

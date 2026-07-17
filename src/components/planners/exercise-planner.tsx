@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Dumbbell, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,18 +37,17 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function ExercisePlanner({ plan }: { plan: ExercisePlan | null }) {
   const searchParams = useSearchParams();
+  const requestedPlanType = searchParams.get("type");
   const [currentPlan, setCurrentPlan] = useState(plan);
   const [goal, setGoal] = useState("");
-  const [planType, setPlanType] = useState<string>("STANDARD");
+  const [planType, setPlanType] = useState<string>(() =>
+    requestedPlanType &&
+    PLAN_TYPES.includes(requestedPlanType as (typeof PLAN_TYPES)[number])
+      ? requestedPlanType
+      : "STANDARD",
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const type = searchParams.get("type");
-    if (type && PLAN_TYPES.includes(type as typeof PLAN_TYPES[number])) {
-      setPlanType(type);
-    }
-  }, [searchParams]);
 
   async function generate() {
     setLoading(true);

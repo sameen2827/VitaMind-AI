@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="VitaMind">
+  <rect width="512" height="512" fill="#060a12"/>
+  <circle cx="256" cy="256" r="180" fill="#0f172a"/>
+  <path d="M116 270h65l31-78 48 150 40-105 27 33h69" fill="none" stroke="#34d399" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

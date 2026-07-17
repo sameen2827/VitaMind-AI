@@ -23,22 +23,28 @@ export default async function DashboardLayout({
   ]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-mesh">
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-mesh">
       <MedicalDisclaimerStrip />
-      <div className="flex flex-1">
-        <div className="sticky top-0 hidden h-screen lg:block">
-          <DashboardSidebar userName={session.user.name} userEmail={session.user.email} />
+      <div className="flex min-h-0 flex-1">
+        <div className="hidden h-full shrink-0 lg:block">
+          <DashboardSidebar
+            userName={session.user.name}
+            userEmail={session.user.email}
+            userRole={session.user.role}
+          />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <DashboardHeader
             userName={session.user.name}
+            userEmail={session.user.email}
+            userRole={session.user.role}
             notifications={notifications.map((n) => ({
               ...n,
               createdAt: n.createdAt.toISOString(),
             }))}
             unreadCount={unreadCount}
           />
-          <main className="flex-1 overflow-auto px-4 py-6 sm:px-6 lg:pb-6 pb-24">
+          <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 pb-24 outline-none sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-6">
             {children}
           </main>
         </div>

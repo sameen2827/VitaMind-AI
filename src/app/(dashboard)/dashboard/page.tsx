@@ -1,11 +1,18 @@
 import { auth } from "@/lib/auth/config";
 import { safeDbQuery } from "@/lib/db/safe-query";
-import { getDashboardStats } from "@/server/services/analytics.service";
-import { getGamificationData } from "@/server/services/gamification.service";
+import {
+  getDashboardStats,
+  getDashboardSupplement,
+  getGamificationData,
+} from "@/application/queries/read-models";
 import { getDailyGoals, calculateProfileCompletion } from "@/server/services/goals.service";
 import { getDailyQuote, getHealthInsights } from "@/server/services/insights.service";
-import { prisma } from "@/lib/db/prisma";
+import { getDailyBrief } from "@/server/services/coach-generation.service";
 import { PremiumDashboard } from "@/components/dashboard/premium-dashboard";
+import type { DailyBriefContent } from "@/domain/coach-generation";
+import { getWellnessExpansion } from "@/application/wellness-expansion";
+import { wellnessFeatureFlags } from "@/lib/feature-flags";
+import { AdvancedWellnessSections } from "@/components/dashboard/advanced-wellness-sections";
 
 export const metadata = { title: "Dashboard" };
 
@@ -13,13 +20,41 @@ export default async function DashboardPage() {
   const session = await auth();
   const userId = session!.user!.id;
 
-  const [stats, gamification, dailyGoals, dailyQuote, insights, profile, dailyTip] =
+  const [stats, gamification, dailyGoals, dailyQuote, insights, supplement, dailyBrief, expansion] =
     await Promise.all([
       safeDbQuery(
         "dashboard-stats",
         () => getDashboardStats(userId),
         {
-          wellnessScore: 50,
+          wellnessScore: null,
+          scoreDetails: {
+            source: "compatibility",
+            algorithmVersion: "wellness-v1",
+            localDate: new Date().toISOString().slice(0, 10),
+            score: null,
+            confidence: 0,
+            dimensions: {
+              physical: null,
+              mental: null,
+              nutrition: null,
+              hydration: null,
+              sleep: null,
+              activity: null,
+              consistency: null,
+            },
+            missingData: {
+              missingSignals: [
+                "physical",
+                "mental",
+                "nutrition",
+                "hydration",
+                "sleep",
+                "activity",
+                "consistency",
+              ],
+            },
+            explanation: ["No score data is currently available."],
+          },
           avgSleep: "0.0",
           latestWeight: null,
           bmi: null,
@@ -52,27 +87,50 @@ export default async function DashboardPage() {
         createdAt: new Date(),
       }),
       safeDbQuery("insights", () => getHealthInsights(userId), []),
-      safeDbQuery("profile", () => prisma.profile.findUnique({ where: { userId } }), null),
-      safeDbQuery(
-        "daily-tip",
-        () =>
-          prisma.dailyTip.findFirst({
-            where: { userId },
-            orderBy: { generatedAt: "desc" },
-          }),
-        null,
-      ),
+      safeDbQuery("dashboard-supplement", () => getDashboardSupplement(userId), {
+        profile: null,
+        dailyTip: null,
+        quote: null,
+        insights: [],
+      }),
+      safeDbQuery("daily-coach-brief", () => getDailyBrief(userId), null),
+      getWellnessExpansion(userId).catch(() => null),
     ]);
 
   return (
-    <PremiumDashboard
-      stats={{ ...stats, dailyTip }}
+    <>
+      <PremiumDashboard
+      stats={{ ...stats, dailyTip: supplement.dailyTip }}
       gamification={gamification}
       dailyGoals={dailyGoals}
       dailyQuote={dailyQuote}
-      profileCompletion={calculateProfileCompletion(profile)}
+      profileCompletion={calculateProfileCompletion(
+        supplement.profile as Parameters<typeof calculateProfileCompletion>[0],
+      )}
       insights={insights}
       userName={session?.user?.name}
-    />
+      dailyBrief={
+        dailyBrief
+          ? {
+              id: dailyBrief.id,
+              status: dailyBrief.status,
+              content: dailyBrief.content as unknown as DailyBriefContent | null,
+              fallbackUsed: dailyBrief.fallbackUsed,
+              localDate: dailyBrief.localDate.toISOString(),
+              lastError: dailyBrief.lastError,
+            }
+          : null
+      }
+      />
+      {expansion && (
+        <AdvancedWellnessSections
+          flags={wellnessFeatureFlags()}
+          habits={expansion.habits}
+          goals={expansion.goals}
+          rollups={expansion.rollups}
+          prediction={expansion.predictions[0] ?? null}
+        />
+      )}
+    </>
   );
 }

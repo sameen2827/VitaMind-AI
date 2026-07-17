@@ -2,6 +2,7 @@ import {
   COACH_SYSTEM_PROMPT,
   SYMPTOM_SYSTEM_PROMPT,
 } from "@/lib/ai/prompts";
+import { classifySafety } from "@/lib/safety/classifier";
 
 export { COACH_SYSTEM_PROMPT, SYMPTOM_SYSTEM_PROMPT };
 
@@ -19,8 +20,11 @@ export const RED_FLAG_KEYWORDS = [
 ];
 
 export function containsRedFlag(text: string): boolean {
-  const lower = text.toLowerCase();
-  return RED_FLAG_KEYWORDS.some((keyword) => lower.includes(keyword));
+  const result = classifySafety(text);
+  return (
+    result.category === "medical_emergency" ||
+    result.category === "self_harm_crisis"
+  );
 }
 
 export function sanitizeAiOutput(text: string): string {

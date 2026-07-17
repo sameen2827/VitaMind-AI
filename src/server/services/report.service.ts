@@ -1,8 +1,10 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { createHash } from "node:crypto";
 import { format } from "date-fns";
 import { prisma } from "@/lib/db/prisma";
 import { getGroqClient, GROQ_MODELS } from "@/lib/ai/groq-client";
 import type { ReportPeriod } from "@prisma/client";
+import { artifactStorage } from "@/infrastructure/providers/artifact-storage";
 import { getAnalyticsData } from "./analytics.service";
 
 export async function generateReport(
@@ -90,8 +92,26 @@ export async function generateReport(
       recommendations,
     });
 
-    const pdfBase64 = Buffer.from(pdfBytes).toString("base64");
-    const pdfUrl = `data:application/pdf;base64,${pdfBase64}`;
+    const digest = createHash("sha256").update(pdfBytes).digest("hex");
+    const storageKey = `legacy-reports/${userId}/${report.id}/${digest}.pdf`;
+    const stored = await artifactStorage.put(storageKey, pdfBytes, "application/pdf");
+    const pdfUrl = `artifact:${storageKey}`;
+
+    await prisma.artifactMetadata.upsert({
+      where: { storageKey },
+      create: {
+        userId,
+        kind: "LEGACY_REPORT_PDF",
+        provider: "local",
+        storageKey,
+        fileName: `vitamind-report-${report.id}.pdf`,
+        contentType: "application/pdf",
+        sizeBytes: stored.size ?? pdfBytes.byteLength,
+        checksum: digest,
+        metadata: { reportId: report.id, period },
+      },
+      update: {},
+    });
 
     await prisma.reportArtifact.upsert({
       where: { reportId: report.id },
@@ -179,6 +199,12 @@ export async function getReportPdfBytes(reportId: string, userId: string) {
   });
   if (!report?.artifact?.pdfUrl) return null;
 
+  if (report.artifact.pdfUrl.startsWith("artifact:")) {
+    return artifactStorage.get(report.artifact.pdfUrl.slice("artifact:".length));
+  }
+  if (!report.artifact.pdfUrl.startsWith("data:application/pdf;base64,")) {
+    return null;
+  }
   const base64 = report.artifact.pdfUrl.replace(
     "data:application/pdf;base64,",
     "",

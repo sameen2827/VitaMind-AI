@@ -1,5 +1,4 @@
 import { auth } from "@/lib/auth/config";
-import { prisma } from "@/lib/db/prisma";
 import { safeDbQuery } from "@/lib/db/safe-query";
 import { TrackerForm } from "@/components/trackers/tracker-form";
 import { logSleepAction } from "@/server/actions/trackers";
@@ -7,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { PageTransition } from "@/components/shared/motion";
 import { Moon } from "lucide-react";
+import { getRecentSleep } from "@/application/queries/read-models";
 
 export const metadata = { title: "Sleep Tracker" };
 
@@ -16,12 +16,7 @@ export default async function SleepTrackerPage() {
 
   const logs = await safeDbQuery(
     "sleep-logs",
-    () =>
-      prisma.sleepLog.findMany({
-        where: { userId },
-        orderBy: { loggedAt: "desc" },
-        take: 7,
-      }),
+    () => getRecentSleep(userId, 7),
     [],
   );
 

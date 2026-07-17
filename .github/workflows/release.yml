@@ -1,0 +1,60 @@
+name: Release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: Commit SHA or tag to validate
+        required: true
+      canary_percent:
+        description: Planned canary percentage
+        required: true
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://release:release@127.0.0.1:5432/release
+      DIRECT_URL: postgresql://release:release@127.0.0.1:5432/release
+      AUTH_SECRET: release-placeholder-secret-at-least-32-characters
+      AUTH_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run db:validate
+      - name: Build immutable candidate
+        run: docker build --tag vitamind:${{ github.sha }} .
+      - name: Record candidate metadata
+        run: docker image inspect vitamind:${{ github.sha }} --format '{{json .RepoDigests}}' > release-candidate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-${{ github.sha }}
+          path: release-candidate.json
+
+  canary-approval:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: canary-approval
+    steps:
+      - name: Confirm manual gate only
+        run: echo "Candidate approved for a separate deployment system at ${{ inputs.canary_percent }} percent. This workflow does not deploy."
+
+  production-approval:
+    needs: canary-approval
+    runs-on: ubuntu-latest
+    environment: production-approval
+    steps:
+      - name: Confirm production gate only
+        run: echo "Production release approved. Follow docs/operations.md; this workflow does not deploy."

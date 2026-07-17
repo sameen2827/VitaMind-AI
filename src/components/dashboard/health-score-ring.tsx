@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 
 interface HealthScoreRingProps {
-  score: number;
+  score: number | null;
   size?: number;
 }
 
@@ -11,9 +11,10 @@ export function HealthScoreRing({ score, size = 160 }: HealthScoreRingProps) {
   const stroke = 10;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (score / 100) * circumference;
+  const offset = circumference - ((score ?? 0) / 100) * circumference;
 
   const getColor = () => {
+    if (score === null) return "#94a3b8";
     if (score >= 80) return "#34d399";
     if (score >= 60) return "#22d3ee";
     if (score >= 40) return "#fbbf24";
@@ -53,7 +54,7 @@ export function HealthScoreRing({ score, size = 160 }: HealthScoreRingProps) {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.3, duration: 0.5 }}
         >
-          {score}
+          {score ?? "—"}
         </motion.span>
         <span className="text-xs text-muted-foreground">Wellness Score</span>
       </div>

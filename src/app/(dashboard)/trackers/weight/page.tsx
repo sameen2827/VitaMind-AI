@@ -1,5 +1,4 @@
 import { auth } from "@/lib/auth/config";
-import { prisma } from "@/lib/db/prisma";
 import { safeDbQuery } from "@/lib/db/safe-query";
 import { TrackerForm } from "@/components/trackers/tracker-form";
 import { logWeightAction } from "@/server/actions/trackers";
@@ -9,6 +8,7 @@ import { PageTransition } from "@/components/shared/motion";
 import { Scale } from "lucide-react";
 import { ChartWrapper } from "@/components/analytics/chart-wrapper";
 import { format } from "date-fns";
+import { getRecentWeight } from "@/application/queries/read-models";
 
 export const metadata = { title: "Weight Tracker" };
 
@@ -18,12 +18,7 @@ export default async function WeightTrackerPage() {
 
   const logs = await safeDbQuery(
     "weight-logs",
-    () =>
-      prisma.weightLog.findMany({
-        where: { userId },
-        orderBy: { loggedAt: "asc" },
-        take: 30,
-      }),
+    () => getRecentWeight(userId, 30, true),
     [],
   );
 

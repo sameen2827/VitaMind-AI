@@ -1,5 +1,6 @@
 import { subDays, format, startOfWeek, startOfMonth } from "date-fns";
 import { prisma } from "@/lib/db/prisma";
+import { calculateWellnessScore } from "@/domain/wellness-score";
 
 export async function getDashboardStats(userId: string) {
   const sevenDaysAgo = subDays(new Date(), 7);
@@ -93,11 +94,11 @@ export async function getDashboardStats(userId: string) {
       .filter((m) => m.dayOfWeek === new Date().getDay())
       .reduce((acc, m) => acc + (m.calories ?? 0), 0) ?? 0;
 
-  const wellnessScore = calculateWellnessScore({
-    sleepAvg: avgSleep,
-    moodAvg: avgMood,
-    waterPct: Math.min(waterToday / waterGoal, 1),
-    hasRecentLogs: sleepLogs.length + moodLogs.length > 0,
+  const scoreDetails = calculateWellnessScore({
+    sleepMinutes: sleepLogs.length ? avgSleep * 60 : null,
+    mood: moodLogs.length ? avgMood : null,
+    hydrationMl: waterToday || null,
+    hydrationTargetMl: waterGoal,
   });
 
   const weightChart = chartLabels.map((_, i) => {
@@ -120,7 +121,8 @@ export async function getDashboardStats(userId: string) {
   });
 
   return {
-    wellnessScore,
+    wellnessScore: scoreDetails.score,
+    scoreDetails,
     avgSleep: avgSleep.toFixed(1),
     latestWeight,
     bmi: bmiRecords?.bmi ?? null,
@@ -136,27 +138,6 @@ export async function getDashboardStats(userId: string) {
     waterChart,
     profile,
   };
-}
-
-function calculateWellnessScore({
-  sleepAvg,
-  moodAvg,
-  waterPct,
-  hasRecentLogs,
-}: {
-  sleepAvg: number;
-  moodAvg: number;
-  waterPct: number;
-  hasRecentLogs: boolean;
-}) {
-  if (!hasRecentLogs) return 50;
-
-  const sleepScore = Math.min((sleepAvg / 8) * 100, 100) * 0.3;
-  const moodScore = (moodAvg / 5) * 100 * 0.3;
-  const waterScore = waterPct * 100 * 0.2;
-  const engagementScore = 20;
-
-  return Math.round(sleepScore + moodScore + waterScore + engagementScore);
 }
 
 export async function getAnalyticsData(userId: string, days = 30) {

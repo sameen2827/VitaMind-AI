@@ -26,28 +26,27 @@ export function ThemeProvider({
   storageKey = "vitamind-theme",
 }: ThemeProviderProps) {
   const [theme, setThemeState] = React.useState<Theme>(defaultTheme);
-  const [resolvedTheme, setResolvedTheme] = React.useState<"dark" | "light">(
-    "dark",
-  );
+  const resolvedTheme: "dark" | "light" =
+    theme === "system"
+      ? typeof window !== "undefined" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme;
 
   React.useEffect(() => {
     const stored = localStorage.getItem(storageKey) as Theme | null;
-    if (stored) setThemeState(stored);
+    if (!stored) return;
+
+    queueMicrotask(() => setThemeState(stored));
   }, [storageKey]);
 
   React.useEffect(() => {
     const root = document.documentElement;
-    const resolved =
-      theme === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : theme;
 
     root.classList.remove("light", "dark");
-    root.classList.add(resolved);
-    setResolvedTheme(resolved);
-  }, [theme]);
+    root.classList.add(resolvedTheme);
+  }, [resolvedTheme]);
 
   const setTheme = React.useCallback(
     (newTheme: Theme) => {

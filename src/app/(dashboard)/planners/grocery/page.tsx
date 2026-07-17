@@ -1,8 +1,8 @@
 import { auth } from "@/lib/auth/config";
-import { prisma } from "@/lib/db/prisma";
 import { safeDbQuery } from "@/lib/db/safe-query";
 import { GlassCard } from "@/components/shared/glass-card";
 import { ShoppingCart } from "lucide-react";
+import { getActiveDietPlan } from "@/application/queries/read-models";
 
 export const metadata = { title: "Grocery List" };
 
@@ -17,15 +17,7 @@ export default async function GroceryPage({
 
   const plan = await safeDbQuery(
     "grocery-plan",
-    () =>
-      planId
-        ? prisma.dietPlan.findFirst({
-            where: { id: planId, userId },
-          })
-        : prisma.dietPlan.findFirst({
-            where: { userId, active: true },
-            orderBy: { createdAt: "desc" },
-          }),
+    () => getActiveDietPlan(userId, planId),
     null,
   );
 
@@ -38,6 +30,8 @@ export default async function GroceryPage({
     );
   }
 
+  const groceryPlan = plan as { name: string; groceryList: string[] };
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
@@ -45,15 +39,15 @@ export default async function GroceryPage({
           <ShoppingCart className="size-6 text-primary" />
           Grocery List
         </h2>
-        <p className="text-sm text-muted-foreground">From: {plan.name}</p>
+        <p className="text-sm text-muted-foreground">From: {groceryPlan.name}</p>
       </div>
 
       <GlassCard className="p-6" glow>
-        {plan.groceryList.length === 0 ? (
+        {groceryPlan.groceryList.length === 0 ? (
           <p className="text-muted-foreground">No grocery items in this plan.</p>
         ) : (
           <ul className="space-y-3">
-            {plan.groceryList.map((item, i) => (
+            {groceryPlan.groceryList.map((item, i) => (
               <li key={i} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
                 <input type="checkbox" className="size-4 rounded" />
                 {item}

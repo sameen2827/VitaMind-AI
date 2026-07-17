@@ -18,10 +18,10 @@ import { Button } from "@/components/ui/button";
 
 interface DashboardHomeProps {
   userName?: string | null;
-  stats: Awaited<ReturnType<typeof import("@/server/services/analytics.service").getDashboardStats>>;
+  stats: Awaited<ReturnType<typeof import("@/application/queries/read-models").getDashboardStats>>;
 }
 
-export function DashboardHome({ stats, userName }: DashboardHomeProps) {
+export function DashboardHome({ stats }: DashboardHomeProps) {
   const waterPct = Math.round((stats.waterToday / stats.waterGoal) * 100);
 
   return (
@@ -45,8 +45,8 @@ export function DashboardHome({ stats, userName }: DashboardHomeProps) {
           <GlassCard className="flex flex-col items-center justify-center p-8" glow gradient>
             <HealthScoreRing score={stats.wellnessScore} />
             <p className="mt-4 max-w-xs text-center text-xs text-muted-foreground">
-              Motivational estimate based on sleep, mood, hydration & engagement.
-              Not a medical grade.
+              {stats.scoreDetails.explanation[0]} Confidence:{" "}
+              {Math.round(stats.scoreDetails.confidence * 100)}%. Educational estimate only.
             </p>
           </GlassCard>
         </StaggerItem>

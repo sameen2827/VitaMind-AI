@@ -7,6 +7,7 @@ import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { NotificationBell } from "./notification-bell";
+import { DashboardAccountMenu } from "./dashboard-account-menu";
 import { useState } from "react";
 
 interface Notification {
@@ -22,12 +23,16 @@ import { getDashboardPageTitle } from "@/lib/constants/page-titles";
 
 interface DashboardHeaderProps {
   userName?: string | null;
+  userEmail?: string | null;
+  userRole?: string;
   notifications?: Notification[];
   unreadCount?: number;
 }
 
 export function DashboardHeader({
   userName,
+  userEmail,
+  userRole,
   notifications = [],
   unreadCount = 0,
 }: DashboardHeaderProps) {
@@ -38,8 +43,8 @@ export function DashboardHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border/60 bg-background/80 px-4 backdrop-blur-xl sm:px-6">
-        <div className="flex items-center gap-3">
+      <header className="z-40 flex h-14 shrink-0 items-center justify-between border-b border-border/60 bg-background/80 px-3 backdrop-blur-xl sm:px-5 lg:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button
             variant="ghost"
             size="icon"
@@ -48,8 +53,8 @@ export function DashboardHeader({
           >
             <Menu className="size-5" />
           </Button>
-          <div>
-            <h1 className="text-sm font-semibold capitalize">{pageTitle}</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold capitalize">{pageTitle}</h1>
             <p className="text-[11px] text-muted-foreground lg:hidden">
               {userName?.split(" ")[0] ?? "Welcome"}
             </p>
@@ -63,6 +68,11 @@ export function DashboardHeader({
             </Link>
           </Button>
           <NotificationBell notifications={notifications} unreadCount={unreadCount} />
+          <DashboardAccountMenu
+            userName={userName}
+            userEmail={userEmail}
+            userRole={userRole}
+          />
           <Button
             variant="ghost"
             size="icon"
@@ -77,8 +87,13 @@ export function DashboardHeader({
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-          <div className="absolute left-0 top-0 h-full w-[280px] shadow-2xl">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="absolute inset-y-0 left-0 max-w-[88vw] shadow-2xl">
             <DashboardSidebar onNavigate={() => setMobileOpen(false)} userName={userName} />
           </div>
         </div>

@@ -1,44 +1,20 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth/config";
 import { z } from "zod";
-import { analyzeEmotion } from "@/server/services/ai.service";
-import { detectEmotionFallback } from "@/lib/wellness/stress-guidelines";
-import { isDbConnectionError } from "@/lib/db/connection";
+import { withApiRoute } from "@/lib/api/route";
+import { EMOTION_CONSENT_VERSION } from "@/lib/safety/consent";
+import { runEmotionAnalysis } from "@/application/use-cases/ai";
 
 const schema = z.object({
   text: z.string().min(3).max(4000),
+  consentVersion: z.literal(EMOTION_CONSENT_VERSION),
 });
 
-export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  const parsed = schema.safeParse(body);
-
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Please describe how you feel (at least 3 characters)." },
-      { status: 400 },
-    );
-  }
-
-  try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const analysis = await analyzeEmotion(session.user.id, parsed.data.text);
-    return NextResponse.json({ analysis });
-  } catch (err) {
-    console.error("[ai/emotion]", err);
-    if (isDbConnectionError(err)) {
-      return NextResponse.json({
-        analysis: detectEmotionFallback(parsed.data.text),
-        offline: true,
-      });
-    }
-    return NextResponse.json(
-      { error: "Could not analyze emotions. Please try again." },
-      { status: 500 },
-    );
-  }
-}
+export const POST = withApiRoute(
+  {
+    schema,
+    maxBodyBytes: 8 * 1024,
+    rateLimit: { feature: "ai-emotion", limit: 20, windowMs: 60_000 },
+    invalidMessage: "Please describe how you feel and accept the current consent.",
+    errorMessage: "Could not analyze emotions. Please try again.",
+  },
+  (context, data) => runEmotionAnalysis(context, data.text),
+);

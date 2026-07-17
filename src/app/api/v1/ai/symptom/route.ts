@@ -1,52 +1,43 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth/config";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
-import { generateSymptomResponse } from "@/server/services/ai.service";
+import { ApiRouteError, withApiRoute } from "@/lib/api/route";
+import { SYMPTOM_CONSENT_VERSION } from "@/lib/safety/consent";
+import {
+  OwnedResourceNotFoundError,
+  runSymptomCheck,
+} from "@/application/use-cases/ai";
 
 const schema = z.object({
   step: z.number().min(1).max(3),
-  userInput: z.string().min(1).max(4000),
-  sessionId: z.string().optional(),
+  userInput: z.string().trim().min(3).max(4000),
+  sessionId: z.string().nullish(),
+  consentVersion: z.literal(SYMPTOM_CONSENT_VERSION),
 });
 
-export async function POST(req: Request) {
-  try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await req.json();
-    const parsed = schema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-    }
-
-    let sessionId = parsed.data.sessionId;
-    if (!sessionId) {
-      const symptomSession = await prisma.symptomSession.create({
-        data: {
-          userId: session.user.id,
-          disclaimerAcceptedAt: new Date(),
-        },
+export const POST = withApiRoute(
+  {
+    schema,
+    maxBodyBytes: 8 * 1024,
+    rateLimit: { feature: "ai-symptom", limit: 20, windowMs: 60_000 },
+    invalidMessage: "Please provide at least 3 characters and accept the current consent before continuing.",
+    errorMessage: "Symptom checker is temporarily unavailable. Please try again.",
+  },
+  async (context, data) => {
+    try {
+      return await runSymptomCheck(context, {
+        sessionId: data.sessionId ?? undefined,
+        step: data.step,
+        userInput: data.userInput,
+        consentVersion: data.consentVersion,
       });
-      sessionId = symptomSession.id;
+    } catch (error) {
+      if (error instanceof OwnedResourceNotFoundError) {
+        throw new ApiRouteError(
+          404,
+          "NOT_FOUND",
+          "This symptom check has expired. Please start again.",
+        );
+      }
+      throw error;
     }
-
-    const result = await generateSymptomResponse(
-      session.user.id,
-      sessionId,
-      parsed.data.step,
-      parsed.data.userInput,
-    );
-
-    return NextResponse.json({ ...result, sessionId });
-  } catch (err) {
-    console.error("[ai/symptom]", err);
-    return NextResponse.json(
-      { error: "Symptom checker is temporarily unavailable. Please try again." },
-      { status: 500 },
-    );
   }
-}
+);

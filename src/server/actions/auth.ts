@@ -2,15 +2,20 @@
 
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
 import { signIn } from "@/lib/auth/config";
 import { AuthError } from "next-auth";
 import { isDbConnectionError } from "@/lib/db/connection";
+import { checkRateLimits } from "@/lib/security/rate-limit";
+import { createHash } from "node:crypto";
+import {
+  registerUser,
+  userEmailExists,
+} from "@/application/use-cases/account-commands";
 
 const registerSchema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
-  password: z.string().min(8),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(320),
+  password: z.string().min(8).max(128),
   acceptTerms: z.literal(true),
 });
 
@@ -18,6 +23,16 @@ export type AuthActionState = {
   error?: string;
   success?: boolean;
 };
+
+async function isAuthRateLimited(feature: string, email: string) {
+  const key = createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  const result = await checkRateLimits({
+    feature,
+    userId: key,
+    policy: { limit: 10, windowMs: 15 * 60_000 },
+  });
+  return !result.allowed;
+}
 
 export async function registerAction(
   _prev: AuthActionState,
@@ -33,10 +48,11 @@ export async function registerAction(
   if (!parsed.success) {
     return { error: "Please fill all fields correctly." };
   }
+  if (await isAuthRateLimited("registration", parsed.data.email)) {
+    return { error: "Too many attempts. Please wait before trying again." };
+  }
 
-  const existing = await prisma.user.findUnique({
-    where: { email: parsed.data.email },
-  });
+  const existing = await userEmailExists(parsed.data.email);
   if (existing) {
     return { error: "An account with this email already exists." };
   }
@@ -44,19 +60,10 @@ export async function registerAction(
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
 
   try {
-    await prisma.user.create({
-      data: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        passwordHash,
-        preferences: { create: {} },
-        consentRecords: {
-          create: [
-            { type: "TERMS", version: "1.0" },
-            { type: "MEDICAL_DISCLAIMER", version: "1.0" },
-          ],
-        },
-      },
+    await registerUser({
+      name: parsed.data.name,
+      email: parsed.data.email,
+      passwordHash,
     });
   } catch (error) {
     if (isDbConnectionError(error)) {
@@ -88,11 +95,19 @@ export async function loginAction(
   _prev: AuthActionState,
   formData: FormData,
 ): Promise<AuthActionState> {
-  const email = formData.get("email") as string;
-  const password = formData.get("password") as string;
-
-  if (!email || !password) {
+  const parsed = z.object({
+    email: z.string().trim().email().max(320),
+    password: z.string().min(8).max(128),
+  }).safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+  if (!parsed.success) {
     return { error: "Email and password are required." };
+  }
+  const { email, password } = parsed.data;
+  if (await isAuthRateLimited("login", email)) {
+    return { error: "Too many attempts. Please wait before trying again." };
   }
 
   try {

@@ -14,6 +14,7 @@ import {
 } from "chart.js";
 import { Line, Bar, Doughnut } from "react-chartjs-2";
 import { GlassCard } from "@/components/shared/glass-card";
+import { chartTextAlternative } from "@/lib/accessibility/helpers";
 
 ChartJS.register(
   CategoryScale,
@@ -109,6 +110,17 @@ export function ChartWrapper({
           />
         )}
       </div>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-medium">View accessible data summary</summary>
+        <p className="mt-2 text-muted-foreground">{chartTextAlternative(title, labels, data)}</p>
+        <table className="mt-2 w-full text-left">
+          <caption className="sr-only">{title} data</caption>
+          <thead><tr><th scope="col">Label</th><th scope="col">Value</th></tr></thead>
+          <tbody>{labels.map((label, index) => (
+            <tr key={`${label}-${index}`}><th scope="row">{label}</th><td>{data[index] ?? "—"}</td></tr>
+          ))}</tbody>
+        </table>
+      </details>
     </GlassCard>
   );
 }

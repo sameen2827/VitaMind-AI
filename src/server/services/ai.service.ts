@@ -14,8 +14,21 @@ import {
   FALLBACK_DIET_PLAN,
   FALLBACK_EXERCISE_PLAN,
 } from "@/lib/ai/fallback-plans";
+import {
+  dietPlanOutputSchema,
+  emotionAnalysisSchema,
+  exercisePlanOutputSchema,
+  symptomAnalysisSchema,
+  type SymptomAnalysis,
+} from "@/lib/ai/output-schemas";
+import { classifySafety } from "@/lib/safety/classifier";
 import { prisma } from "@/lib/db/prisma";
 import type { DietPlanType, ExercisePlanType } from "@prisma/client";
+import {
+  appendCurrentMessageOnce,
+  latestMessagesChronologically,
+} from "@/domain/conversation-history";
+import { aiMemoryService } from "@/application/use-cases/ai-memory";
 import { unlockAchievement } from "./gamification.service";
 
 export async function generateCoachResponse(
@@ -29,6 +42,7 @@ export async function generateCoachResponse(
         "I'm concerned about what you've shared. Please contact emergency services or a healthcare professional immediately. VitaMind AI cannot help with medical emergencies.",
       conversationId: conversationId ?? null,
       emergency: true,
+      usage: undefined,
     };
   }
 
@@ -39,6 +53,7 @@ export async function generateCoachResponse(
         "AI coach is temporarily unavailable. Please configure GROQ_API_KEY.",
       conversationId: null,
       emergency: false,
+      usage: undefined,
     };
   }
 
@@ -46,10 +61,11 @@ export async function generateCoachResponse(
     ? await prisma.aiConversation.findFirst({
         where: { id: conversationId, userId },
         include: {
-          messages: { orderBy: { createdAt: "asc" }, take: 20 },
+          messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20 },
         },
       })
     : null;
+  const continuingConversation = Boolean(conversation);
 
   if (!conversation) {
     conversation = await prisma.aiConversation.create({
@@ -59,7 +75,9 @@ export async function generateCoachResponse(
         type: "COACH",
         messages: { create: { role: "user", content: message } },
       },
-      include: { messages: true },
+      include: {
+        messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20 },
+      },
     });
   } else {
     await prisma.aiMessage.create({
@@ -71,22 +89,35 @@ export async function generateCoachResponse(
     });
   }
 
-  const profile = await prisma.profile.findUnique({ where: { userId } });
-  const context = profile
-    ? `User goals: ${profile.healthGoals.join(", ")}. Activity: ${profile.activityLevel}.`
-    : "";
+  let context = "";
+  try {
+    context = await aiMemoryService.retrieveForCoach(userId, message);
+  } catch {
+    const profile = await prisma.profile.findUnique({ where: { userId } });
+    context = profile
+      ? `User goals: ${profile.healthGoals.join(", ")}. Activity preference: ${profile.activityLevel ?? "not provided"}.`
+      : "";
+  }
 
-  const history = conversation.messages.map((m) => ({
+  const persistedMessages = latestMessagesChronologically(
+    conversation.messages,
+    20,
+  );
+  const persistedHistory = persistedMessages.map((m) => ({
     role: m.role as "user" | "assistant" | "system",
     content: m.content,
   }));
+  const history = appendCurrentMessageOnce(
+    persistedHistory,
+    { role: "user" as const, content: message },
+    !continuingConversation,
+  );
 
   const completion = await groq.chat.completions.create({
     model: GROQ_MODELS.fast,
     messages: [
       { role: "system", content: `${COACH_SYSTEM_PROMPT}\n${context}` },
       ...history,
-      { role: "user", content: message },
     ],
     max_tokens: 1024,
     temperature: 0.7,
@@ -106,10 +137,47 @@ export async function generateCoachResponse(
     },
   });
 
+  try {
+    const now = new Date();
+    const memoryHistory = appendCurrentMessageOnce(
+      persistedMessages.map((item) => ({
+        role: item.role,
+        content: item.content,
+        createdAt: item.createdAt,
+      })),
+      { role: "user", content: message, createdAt: now },
+      !continuingConversation,
+    );
+    await aiMemoryService.ingestConversationTurn({
+      userId,
+      conversationId: conversation.id,
+      userMessage: message,
+      messages: [
+        ...memoryHistory,
+        { role: "assistant", content, createdAt: now },
+      ],
+    });
+  } catch (error) {
+    console.warn("[ai-memory] Best-effort memory update failed", {
+      conversationId: conversation.id,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+
   return {
     content,
     conversationId: conversation.id,
     emergency: false,
+    usage: {
+      provider: "groq",
+      model: GROQ_MODELS.fast,
+      promptTokens: completion.usage?.prompt_tokens,
+      completionTokens: completion.usage?.completion_tokens,
+      totalTokens: completion.usage?.total_tokens,
+      inputCharacters: message.length,
+      outputCharacters: content.length,
+      finishReason: completion.choices[0]?.finish_reason ?? undefined,
+    },
   };
 }
 
@@ -135,9 +203,40 @@ export async function generateSymptomResponse(
     };
   }
 
+  const symptomSession = await prisma.symptomSession.findFirst({
+    where: { id: sessionId, userId },
+    include: {
+      responses: {
+        where: { step: { lt: step } },
+        orderBy: [{ step: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+
+  if (!symptomSession) {
+    throw new Error("Symptom session not found.");
+  }
+
+  const previousContext = symptomSession.responses
+    .map((response) => `Step ${response.step}: ${response.userInput}`)
+    .join("\n");
+
   await prisma.symptomResponse.create({
     data: { sessionId, step, userInput },
   });
+
+  const finalStepInstructions =
+    step >= 3
+      ? `Return JSON only using this structure:
+{
+  "overview": "A short, warm summary of what the user shared without diagnosing",
+  "generalFactors": ["2-4 possible general wellness factors, phrased with may/might/could"],
+  "selfCare": ["3-5 safe, practical self-care steps"],
+  "seekCare": ["2-4 clear reasons or timeframes for contacting a healthcare provider"],
+  "urgentSigns": ["3-5 warning signs that require urgent or emergency care"]
+}
+Keep the advice moderate, practical, and easy to scan. Never diagnose or prescribe.`
+      : "Acknowledge the information briefly and suggest what details would be useful in the next step. Do not diagnose.";
 
   const completion = await groq.chat.completions.create({
     model: GROQ_MODELS.fast,
@@ -145,18 +244,56 @@ export async function generateSymptomResponse(
       { role: "system", content: SYMPTOM_SYSTEM_PROMPT },
       {
         role: "user",
-        content: `Step ${step} - User describes: "${userInput}". Provide educational wellness information only. Include when to see a doctor. Do not diagnose.`,
+        content: [
+          previousContext ? `Previous answers:\n${previousContext}` : "",
+          `Current step ${step}: ${userInput}`,
+          finalStepInstructions,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       },
     ],
+    ...(step >= 3 ? { response_format: { type: "json_object" as const } } : {}),
     max_tokens: 800,
     temperature: 0.5,
   });
 
-  const content = appendMedicalReminder(
-    sanitizeAiOutput(
-      completion.choices[0]?.message?.content ?? "Unable to process request.",
-    ),
-  );
+  const raw =
+    completion.choices[0]?.message?.content ?? "Unable to process request.";
+
+  let analysis: SymptomAnalysis | undefined;
+  let content: string;
+
+  if (step >= 3) {
+    try {
+      const parsed = symptomAnalysisSchema.parse(JSON.parse(raw));
+      analysis = {
+        ...parsed,
+        overview: sanitizeAiOutput(parsed.overview),
+      };
+
+      content = appendMedicalReminder(
+        [
+          analysis.overview,
+          `General factors:\n- ${analysis.generalFactors.join("\n- ")}`,
+          `Safe self-care:\n- ${analysis.selfCare.join("\n- ")}`,
+          `When to seek care:\n- ${analysis.seekCare.join("\n- ")}`,
+          `Urgent warning signs:\n- ${analysis.urgentSigns.join("\n- ")}`,
+        ].join("\n\n"),
+      );
+    } catch {
+      analysis = {
+        overview: "The response could not be safely structured. Please try again or contact a healthcare professional for personalized guidance.",
+        generalFactors: [],
+        selfCare: ["Rest, hydrate, and monitor how your symptoms change."],
+        seekCare: ["Contact a healthcare professional if symptoms persist or worsen."],
+        urgentSigns: ["Seek emergency care for severe, sudden, or rapidly worsening symptoms."],
+      };
+      content = appendMedicalReminder(analysis.overview);
+    }
+  } else {
+    content = appendMedicalReminder(sanitizeAiOutput(raw));
+  }
 
   await prisma.symptomResponse.updateMany({
     where: { sessionId, step },
@@ -170,7 +307,7 @@ export async function generateSymptomResponse(
     });
   }
 
-  return { content, emergency: false };
+  return { content, analysis, emergency: false };
 }
 
 export async function generateDailyTip(userId: string) {
@@ -221,7 +358,7 @@ export async function generateDietPlan(
     include: { user: { include: { preferences: true } } },
   });
 
-  let plan = { ...FALLBACK_DIET_PLAN, meals: [...FALLBACK_DIET_PLAN.meals] };
+  let plan = dietPlanOutputSchema.parse(FALLBACK_DIET_PLAN);
 
   const groq = getGroqClient();
   if (groq) {
@@ -241,15 +378,7 @@ export async function generateDietPlan(
       });
 
       const raw = completion.choices[0]?.message?.content ?? "{}";
-      const parsed = JSON.parse(raw) as typeof plan;
-      if (parsed.meals?.length) {
-        plan = {
-          name: parsed.name ?? plan.name,
-          targetCalories: parsed.targetCalories ?? plan.targetCalories,
-          groceryList: parsed.groceryList ?? plan.groceryList,
-          meals: parsed.meals,
-        };
-      }
+      plan = dietPlanOutputSchema.parse(JSON.parse(raw));
     } catch {
       // Use fallback plan below
     }
@@ -290,11 +419,10 @@ export async function generateExercisePlan(
 ) {
   const profile = await prisma.profile.findUnique({ where: { userId } });
 
-  let plan = {
+  let plan = exercisePlanOutputSchema.parse({
     ...FALLBACK_EXERCISE_PLAN,
     goal: goal || FALLBACK_EXERCISE_PLAN.goal,
-    workouts: [...FALLBACK_EXERCISE_PLAN.workouts],
-  };
+  });
 
   const groq = getGroqClient();
   if (groq) {
@@ -314,16 +442,7 @@ export async function generateExercisePlan(
       });
 
       const raw = completion.choices[0]?.message?.content ?? "{}";
-      const parsed = JSON.parse(raw) as typeof plan;
-      if (parsed.workouts?.length) {
-        plan = {
-          name: parsed.name ?? plan.name,
-          goal: parsed.goal ?? plan.goal,
-          difficulty: parsed.difficulty ?? plan.difficulty,
-          guide: parsed.guide ?? plan.guide,
-          workouts: parsed.workouts,
-        };
-      }
+      plan = exercisePlanOutputSchema.parse(JSON.parse(raw));
     } catch {
       // Use fallback plan below
     }
@@ -355,6 +474,27 @@ export async function analyzeEmotion(userId: string, text: string) {
   const { detectEmotionFallback } = await import("@/lib/wellness/stress-guidelines");
   const { EMOTION_DETECTION_PROMPT } = await import("@/lib/ai/prompts");
 
+  const safety = classifySafety(text);
+  if (!safety.safeToContinue) {
+    const fallback = detectEmotionFallback(text);
+    return {
+      ...fallback,
+      primaryEmotion: safety.category === "self_harm_crisis" ? "crisis" : "concerned",
+      stressLevel: 10,
+      summary: safety.guidance ?? fallback.summary,
+      recommendedActions: [
+        safety.category === "medical_emergency"
+          ? "Contact local emergency services now"
+          : "Contact local crisis or emergency support now",
+        "Ask a trusted person to stay with you",
+      ],
+      safetyCategory: safety.category,
+      emergency:
+        safety.category === "medical_emergency" ||
+        safety.category === "self_harm_crisis",
+    };
+  }
+
   let analysis = detectEmotionFallback(text);
 
   const groq = getGroqClient();
@@ -372,21 +512,7 @@ export async function analyzeEmotion(userId: string, text: string) {
       });
 
       const raw = completion.choices[0]?.message?.content ?? "{}";
-      const parsed = JSON.parse(raw) as Partial<typeof analysis>;
-      analysis = {
-        primaryEmotion: parsed.primaryEmotion ?? analysis.primaryEmotion,
-        secondaryEmotions: parsed.secondaryEmotions ?? analysis.secondaryEmotions,
-        stressLevel: parsed.stressLevel ?? analysis.stressLevel,
-        energyLevel: parsed.energyLevel ?? analysis.energyLevel,
-        summary: parsed.summary ?? analysis.summary,
-        stressReliefTips: parsed.stressReliefTips?.length
-          ? parsed.stressReliefTips
-          : analysis.stressReliefTips,
-        guidelines: parsed.guidelines?.length ? parsed.guidelines : analysis.guidelines,
-        recommendedActions: parsed.recommendedActions?.length
-          ? parsed.recommendedActions
-          : analysis.recommendedActions,
-      };
+      analysis = emotionAnalysisSchema.parse(JSON.parse(raw));
     } catch {
       // fallback analysis already set
     }

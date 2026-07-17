@@ -1,6 +1,6 @@
 "use client";
 
-import { Target, Loader2 } from "lucide-react";
+import { Target } from "lucide-react";
 import { GlassCard } from "@/components/shared/glass-card";
 import { PageTransition } from "@/components/shared/motion";
 import { Badge } from "@/components/ui/badge";

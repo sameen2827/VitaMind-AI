@@ -8,6 +8,7 @@ import { loginAction, type AuthActionState } from "@/server/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/auth/password-input";
 import { GlassCard } from "@/components/shared/glass-card";
 import { FadeIn } from "@/components/shared/motion";
 
@@ -38,11 +39,11 @@ export function LoginForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">Password</Label>
-            <Input
+            <PasswordInput
               id="password"
               name="password"
-              type="password"
               placeholder="••••••••"
+              autoComplete="current-password"
               required
             />
           </div>

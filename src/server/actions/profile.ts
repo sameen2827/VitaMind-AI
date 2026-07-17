@@ -1,10 +1,10 @@
 "use server";
 
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
 import { requireAuth } from "@/lib/auth/session";
 import { revalidatePath } from "next/cache";
 import { unlockAchievement } from "@/server/services/gamification.service";
+import { saveJournal, saveUserProfile } from "@/application/use-cases/account-commands";
 
 const profileSchema = z.object({
   name: z.string().min(2).optional(),
@@ -44,38 +44,14 @@ export async function updateProfileAction(
     return { error: "Please check your inputs." };
   }
 
-  if (parsed.data.name) {
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: { name: parsed.data.name },
-    });
-  }
+  const { name, dietaryRestrictions, ...profileData } = parsed.data;
 
-  await prisma.profile.upsert({
-    where: { userId: session.user.id },
-    create: {
-      userId: session.user.id,
-      ...parsed.data,
-      healthGoals: parsed.data.healthGoals ?? [],
-      onboardingDone: true,
-    },
-    update: {
-      heightCm: parsed.data.heightCm,
-      weightKg: parsed.data.weightKg,
-      targetWeightKg: parsed.data.targetWeightKg,
-      gender: parsed.data.gender,
-      activityLevel: parsed.data.activityLevel,
-      healthGoals: parsed.data.healthGoals,
-      bio: parsed.data.bio,
-    },
+  await saveUserProfile(session.user.id, {
+    name,
+    ...profileData,
+    dietaryRestrictions: dietaryRestrictions ?? [],
+    onboardingDone: true,
   });
-
-  if (parsed.data.dietaryRestrictions) {
-    await prisma.userPreferences.update({
-      where: { userId: session.user.id },
-      data: { dietaryRestrictions: parsed.data.dietaryRestrictions },
-    });
-  }
 
   revalidatePath("/settings/profile");
   revalidatePath("/dashboard");
@@ -92,13 +68,10 @@ export async function saveJournalAction(
 
   if (!content?.trim()) return { error: "Journal entry cannot be empty." };
 
-  await prisma.wellnessJournal.create({
-    data: {
-      userId: session.user.id,
-      content: content.trim(),
-      mood: mood as "GREAT" | "GOOD" | "NEUTRAL" | "LOW" | "VERY_LOW" | undefined,
-      tags: ["mental-wellness"],
-    },
+  await saveJournal(session.user.id, {
+    content: content.trim(),
+    mood: mood ?? undefined,
+    tags: ["mental-wellness"],
   });
 
   await unlockAchievement(session.user.id, "journal-starter");

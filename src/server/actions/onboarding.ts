@@ -1,10 +1,10 @@
 "use server";
 
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
 import { requireAuth } from "@/lib/auth/session";
 import { revalidatePath } from "next/cache";
 import { isDbConnectionError } from "@/lib/db/connection";
+import { saveUserProfile } from "@/application/use-cases/account-commands";
 
 const onboardingSchema = z.object({
   heightCm: z.coerce.number().min(50).max(300),
@@ -24,32 +24,12 @@ async function markOnboardingComplete(
     dietaryRestrictions?: string[];
   },
 ) {
-  await prisma.profile.upsert({
-    where: { userId },
-    create: {
-      userId,
-      heightCm: data.heightCm,
-      activityLevel: data.activityLevel,
-      healthGoals: data.healthGoals,
-      onboardingDone: true,
-    },
-    update: {
-      heightCm: data.heightCm,
-      activityLevel: data.activityLevel,
-      healthGoals: data.healthGoals,
-      onboardingDone: true,
-    },
-  });
-
-  await prisma.userPreferences.upsert({
-    where: { userId },
-    create: {
-      userId,
-      dietaryRestrictions: data.dietaryRestrictions ?? [],
-    },
-    update: {
-      dietaryRestrictions: data.dietaryRestrictions ?? [],
-    },
+  await saveUserProfile(userId, {
+    heightCm: data.heightCm,
+    activityLevel: data.activityLevel,
+    healthGoals: data.healthGoals,
+    onboardingDone: true,
+    dietaryRestrictions: data.dietaryRestrictions ?? [],
   });
 }
 

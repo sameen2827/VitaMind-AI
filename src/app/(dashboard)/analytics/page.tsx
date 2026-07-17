@@ -1,10 +1,11 @@
 import dynamic from "next/dynamic";
 import { auth } from "@/lib/auth/config";
 import { safeDbQuery } from "@/lib/db/safe-query";
-import { getAnalyticsData } from "@/server/services/analytics.service";
+import { getAnalyticsData } from "@/application/queries/read-models";
 import { getTimelineEvents } from "@/server/services/insights.service";
 import { ProgressTimeline } from "@/components/analytics/progress-timeline";
 import { ActivityCalendar } from "@/components/analytics/activity-calendar";
+import { GlassCard } from "@/components/shared/glass-card";
 import { BarChart3 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -20,13 +21,14 @@ const EMPTY_ANALYTICS = {
   sleepLogs: [] as Awaited<ReturnType<typeof getAnalyticsData>>["sleepLogs"],
   moodLogs: [] as Awaited<ReturnType<typeof getAnalyticsData>>["moodLogs"],
   waterLogs: [] as Awaited<ReturnType<typeof getAnalyticsData>>["waterLogs"],
+  scoreSnapshots: [] as Awaited<ReturnType<typeof getAnalyticsData>>["scoreSnapshots"],
 };
 
 export default async function AnalyticsPage() {
   const session = await auth();
   const userId = session!.user!.id;
 
-  const [{ weightLogs, sleepLogs, moodLogs, waterLogs }, timeline] = await Promise.all([
+  const [{ weightLogs, sleepLogs, moodLogs, waterLogs, scoreSnapshots }, timeline] = await Promise.all([
     safeDbQuery("analytics", () => getAnalyticsData(userId, 30), EMPTY_ANALYTICS),
     safeDbQuery("timeline", () => getTimelineEvents(userId, 30), []),
   ]);
@@ -50,6 +52,22 @@ export default async function AnalyticsPage() {
       return acc;
     }, {}),
   );
+  const scoredSnapshots = scoreSnapshots.filter(
+    (snapshot): snapshot is typeof snapshot & { score: number } =>
+      snapshot.score !== null,
+  );
+  const latestScore = scoreSnapshots.at(-1) ?? null;
+  const scoreAverage = scoredSnapshots.length
+    ? Math.round(
+        (scoredSnapshots.reduce((sum, snapshot) => sum + snapshot.score, 0) /
+          scoredSnapshots.length) *
+          10,
+      ) / 10
+    : null;
+  const latestExplanation =
+    latestScore && Array.isArray(latestScore.explanation)
+      ? latestScore.explanation.find((value): value is string => typeof value === "string")
+      : null;
 
   const calendarMap = new Map<string, Set<string>>();
   const addEvent = (date: Date, type: string) => {
@@ -82,7 +100,44 @@ export default async function AnalyticsPage() {
         <ProgressTimeline events={timeline} />
       </div>
 
+      <div className="grid gap-4 md:grid-cols-2">
+        <GlassCard className="p-5" glow>
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Latest Wellness Score
+          </p>
+          <p className="mt-2 text-3xl font-bold">{latestScore?.score ?? "—"}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {latestScore
+              ? `${Math.round(latestScore.confidence * 100)}% confidence · ${latestScore.algorithmVersion}`
+              : "No projected score is available yet."}
+          </p>
+          {latestExplanation && (
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              {latestExplanation}
+            </p>
+          )}
+        </GlassCard>
+        <GlassCard className="p-5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            30-Day Score Average
+          </p>
+          <p className="mt-2 text-3xl font-bold">{scoreAverage ?? "—"}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {scoredSnapshots.length} scored day{scoredSnapshots.length === 1 ? "" : "s"}; missing days excluded.
+          </p>
+        </GlassCard>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
+        {scoredSnapshots.length > 0 && (
+          <ChartWrapper
+            title="Wellness score"
+            type="line"
+            labels={scoredSnapshots.map((snapshot) => snapshot.localDate.toISOString().slice(5, 10))}
+            data={scoredSnapshots.map((snapshot) => snapshot.score)}
+            color="#22d3ee"
+          />
+        )}
         {weightData.length > 0 && (
           <ChartWrapper title="Weight trend" type="line" labels={weightLabels} data={weightData} color="#06b6d4" />
         )}

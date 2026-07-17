@@ -1,8 +1,8 @@
 import { auth } from "@/lib/auth/config";
-import { prisma } from "@/lib/db/prisma";
 import { safeDbQuery } from "@/lib/db/safe-query";
 import { calculateProfileCompletion } from "@/server/services/goals.service";
 import { ProfileSettings } from "@/components/settings/profile-settings";
+import { getProfileReadModel } from "@/application/queries/read-models";
 
 export const metadata = { title: "Profile Settings" };
 
@@ -10,15 +10,12 @@ export default async function ProfileSettingsPage() {
   const session = await auth();
   const userId = session!.user!.id;
 
-  const [user, profile, preferences] = await Promise.all([
-    safeDbQuery("user", () => prisma.user.findUnique({ where: { id: userId } }), null),
-    safeDbQuery("profile", () => prisma.profile.findUnique({ where: { userId } }), null),
-    safeDbQuery(
-      "preferences",
-      () => prisma.userPreferences.findUnique({ where: { userId } }),
-      null,
-    ),
-  ]);
+  const account = await safeDbQuery(
+    "profile",
+    () => getProfileReadModel(userId),
+    { user: null, profile: null, preferences: null },
+  );
+  const { user, profile, preferences } = account;
 
   return (
     <ProfileSettings

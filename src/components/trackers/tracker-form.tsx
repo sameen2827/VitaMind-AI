@@ -3,8 +3,6 @@
 import { useActionState } from "react";
 import { Loader2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { GlassCard } from "@/components/shared/glass-card";
 import type { ActionState } from "@/server/actions/trackers";
 
@@ -19,11 +17,11 @@ export function TrackerForm({ title, description, action, children }: TrackerFor
   const [state, formAction, pending] = useActionState(action, {});
 
   return (
-    <GlassCard className="p-6" glow>
-      <h3 className="font-semibold">{title}</h3>
+    <GlassCard className="p-4 sm:p-6" glow>
+      <h3 className="text-base font-semibold sm:text-lg">{title}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
 
-      <form action={formAction} className="mt-6 space-y-4">
+      <form action={formAction} className="mt-5 space-y-5 sm:mt-6">
         {children}
 
         {state.error && (
@@ -38,7 +36,7 @@ export function TrackerForm({ title, description, action, children }: TrackerFor
           </p>
         )}
 
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="w-full sm:w-auto" disabled={pending}>
           {pending ? (
             <>
               <Loader2 className="animate-spin" /> Saving...

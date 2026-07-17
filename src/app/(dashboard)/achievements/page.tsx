@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth/config";
 import { safeDbQuery } from "@/lib/db/safe-query";
-import { getGamificationData } from "@/server/services/gamification.service";
+import { getGamificationData } from "@/application/queries/read-models";
 import { AchievementsGrid } from "@/components/gamification/achievements-grid";
 
 export const metadata = { title: "Achievements" };
