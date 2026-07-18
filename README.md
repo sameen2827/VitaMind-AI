@@ -1,6 +1,10 @@
 # VitaMind AI
 
-AI-powered personal wellness companion built with Next.js 16, Prisma, Neon PostgreSQL, Auth.js, and Groq.
+An AI-powered mental wellness platform designed to help users monitor their emotional well-being, access personalized mental health insights, and generate comprehensive wellness reports through an intuitive and modern interface.
+
+## 🌐 Live Demo
+
+🔗 https://vita-mind-ai-tw96-mu.vercel.app
 
 ## Setup
 
